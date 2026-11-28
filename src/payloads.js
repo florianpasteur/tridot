@@ -1,3 +1,5 @@
+import { toApiTime, toUsDate } from './format.js';
+
 /** @type {readonly ['z1', 'z2', 'z3', 'z4', 'z5', 'z6']} */
 export const ZONE_TYPES = ['z1', 'z2', 'z3', 'z4', 'z5', 'z6'];
 
@@ -40,11 +42,10 @@ export function emptyZone(zoneType) {
  * Arguments accepted by {@link buildSessionPayload}.
  *
  * @typedef {object} BuildSessionPayloadArgs
- * @property {string} token - bearer token, sent in the payload header
  * @property {number|string} athleteId - athlete (member) id
  * @property {number|string} phaseId - current training phase id
  * @property {string} name - session display name
- * @property {string} date - session date in `YYYY-MM-DD` format
+ * @property {string} date - session date, `YYYY-MM-DD` or `MM/DD/YYYY`
  * @property {string} time - session start time, e.g. `"6:00 AM"`
  * @property {number} [durationSeconds] - planned duration in seconds (default `3600`)
  * @property {string} [sessionType] - default `"strength"`
@@ -56,7 +57,9 @@ export function emptyZone(zoneType) {
  */
 
 /**
- * Build the full payload sent to the schedule-add endpoint.
+ * Build the session sent to the schedule-add endpoint. The endpoint expects it
+ * wrapped as `{ header: { accessToken }, body }`, which `createSession` does.
+ * `date` and `time` are converted to the formats the API accepts.
  *
  * @param {BuildSessionPayloadArgs} args
  * @returns {Record<string, unknown> }
@@ -79,11 +82,11 @@ export function buildSessionPayload({
             athleteId,
             sessionId: 123,
             sessionType,
-            date,
+            date: toUsDate(date),
             dayName: null,
             phaseId,
             sessionName: name,
-            sessionTime: time,
+            sessionTime: toApiTime(time),
             sessionZoneLabel,
             plannedTotal: durationSeconds,
             actualTotal: '',
