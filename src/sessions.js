@@ -2,14 +2,17 @@ import { request, requestBinary } from './http.js';
 
 /** @typedef {import('./client.js').ClientConfig} ClientConfig */
 
+// The web app's export dialog stops at 90 minutes.
+const MAX_EXTRA_MINUTES = 90;
+
 /**
  * Options for POST `/sessions/:id/workout/export` (mirrors the web app export dialog).
  *
  * @typedef {object} WorkoutExportOptions
  * @property {'FIT'|'MRC'|'ZWO'|'ERG'} [fileType] - defaults to `"FIT"`
- * @property {number} [extraTimeBeforeWarmUp] - seconds prepended to warm-up (default `0`)
- * @property {number} [extraTimeBeforeMainSet] - seconds appended to main set (default `0`)
- * @property {number} [extraTimeAfterMainSet] - seconds inserted between warm-up and main set (default `0`)
+ * @property {number} [extraTimeBeforeWarmUp] - whole minutes added before the warm-up, 0-90 (default `0`)
+ * @property {number} [extraTimeBeforeMainSet] - whole minutes inserted between warm-up and main set, 0-90 (default `0`)
+ * @property {number} [extraTimeAfterMainSet] - whole minutes appended after the main set, 0-90 (default `0`)
  * @property {boolean} [exportHrForLowIntensity] - default `true`
  * @property {'POWER'|'HR'|'PACE'} [metric] - default `"PACE"`
  */
@@ -25,6 +28,9 @@ import { request, requestBinary } from './http.js';
 
 /**
  * Build a `pushWorkout(sessionId, vendorName, location)` function bound to the given client config.
+ *
+ * The API answers with an empty success even when the vendor is not connected,
+ * so a resolved promise does not prove the workout arrived.
  *
  * @param {ClientConfig} config
  * @returns {(sessionId: string|number, vendorName: string, location: Location) => Promise<void>} pushes a session to a connected third-party vendor (e.g. `"GARMIN"`)
@@ -70,9 +76,9 @@ export function exportWorkout(config) {
 
         const body = {
             prefExportFileType: options.fileType ?? 'FIT',
-            defaultPrependWUTime: options.extraTimeBeforeWarmUp ?? 0,
-            defaultAppendMSTime: options.extraTimeBeforeMainSet ?? 0,
-            defaultWUMSInsertTime: options.extraTimeAfterMainSet ?? 0,
+            defaultPrependWUTime: extraMinutes(options, 'extraTimeBeforeWarmUp'),
+            defaultWUMSInsertTime: extraMinutes(options, 'extraTimeBeforeMainSet'),
+            defaultAppendMSTime: extraMinutes(options, 'extraTimeAfterMainSet'),
             exportHrForLowIntensity: options.exportHrForLowIntensity ?? true,
             prefIntensityMetric: options.metric ?? 'PACE',
         };
@@ -88,4 +94,14 @@ export function exportWorkout(config) {
             }
         );
     };
+}
+
+function extraMinutes(options, name) {
+    const value = options[name] ?? 0;
+    if (!Number.isInteger(value) || value < 0 || value > MAX_EXTRA_MINUTES) {
+        throw new Error(
+            `exportWorkout: \`${name}\` is in minutes and must be a whole number from 0 to ${MAX_EXTRA_MINUTES}, got ${value}.`
+        );
+    }
+    return value;
 }

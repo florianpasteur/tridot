@@ -14,7 +14,14 @@ permissions:
     id-token: write
 
 jobs:
+    test:
+        # Skip if the commit message contains 'chore(release)'
+        if: "!contains(github.event.head_commit.message, 'chore(release)')"
+        uses: ./.github/workflows/test.yml
+
     release:
+        # Nothing is bumped or published unless the tests pass on every Node version.
+        needs: test
         runs-on: ubuntu-latest
 
         # Skip if the commit message contains 'chore(release)'

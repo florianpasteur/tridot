@@ -1,0 +1,23 @@
+import { request } from './http.js';
+
+/** @typedef {import('./client.js').ClientConfig} ClientConfig */
+
+/**
+ * Send a request in the `{ header: { accessToken }, body }` envelope that many
+ * Tridot endpoints require.
+ *
+ * @param {ClientConfig} config
+ * @param {string} path - path relative to the base URL
+ * @param {unknown} body - the payload to wrap
+ * @param {{ method?: string }} [options] - default method is `"POST"`
+ * @returns {Promise<any>} parsed response body
+ */
+export function enveloped(config, path, body, { method = 'POST' } = {}) {
+    return request(path, {
+        method,
+        token: config.token,
+        baseUrl: config.baseUrl,
+        fetchImpl: config.fetchImpl,
+        body: { header: { accessToken: config.token }, body },
+    });
+}

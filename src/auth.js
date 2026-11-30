@@ -5,10 +5,7 @@ import { request } from './http.js';
  *
  * @typedef {object} AthleteProfile
  * @property {string} authToken - bearer token to pass to {@link import('./client.js').createClient}
- * @property {number|string} [athleteId] - athlete (member) id
- * @property {string} [email]
- * @property {string} [firstName]
- * @property {string} [lastName]
+ * @property {{ athleteId: number, email?: string, firstName?: string, lastName?: string }} athleteProfile - pass `athleteProfile.athleteId` to `createClient`
  */
 
 /**

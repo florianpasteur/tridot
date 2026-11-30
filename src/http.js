@@ -31,7 +31,15 @@ export class TridotHttpError extends Error {
      * @param {unknown} body - parsed JSON body, or raw text if it wasn't JSON
      */
     constructor(response, body) {
-        super(`Tridot request failed: ${response.status} ${response.statusText}`);
+        const { code, serverMessage } = readServerError(body);
+        const reason = [code && `code ${code}`, serverMessage].filter(Boolean).join(': ');
+        // `statusText` is empty over HTTP/2.
+        const status = [response.status, response.statusText].filter(Boolean).join(' ');
+        super(`Tridot request failed: ${status}` + (reason ? ` (${reason})` : ''));
+        /** @type {string|undefined} Tridot's own error code, when the body has one */
+        this.code = code;
+        /** @type {string|undefined} Tridot's explanation, when the body has one */
+        this.serverMessage = serverMessage;
         /** @type {'TridotHttpError'} */
         this.name = 'TridotHttpError';
         /** @type {number} */
@@ -46,12 +54,30 @@ export class TridotHttpError extends Error {
 }
 
 /**
+ * Pull the error code and message out of a failed response body. Tridot
+ * services answer with `{ body: { response: { code, msg } } }`; the
+ * underlying framework answers with `{ message }`.
+ *
+ * @param {any} body
+ * @returns {{ code?: string, serverMessage?: string }}
+ */
+function readServerError(body) {
+    const detail = body?.body?.response;
+    const code = detail?.code;
+    const message = detail?.msg || body?.message;
+    return {
+        code: code == null || code === '' ? undefined : String(code),
+        serverMessage: typeof message === 'string' && message ? message : undefined,
+    };
+}
+
+/**
  * Options accepted by {@link request}.
  *
  * @typedef {object} RequestOptions
  * @property {string} [method] - HTTP method, default `"GET"`
  * @property {string} [token] - bearer token sent as the `Authorization` header
- * @property {unknown} [body] - request body. Objects are `JSON.stringify`-d; strings are sent as-is
+ * @property {unknown} [body] - request body, for any method. Objects are `JSON.stringify`-d; strings and `FormData` are sent as-is
  * @property {Record<string, string>} [headers] - additional headers merged on top of the defaults
  * @property {string} [baseUrl] - override the API base URL (default `https://api.tridot.com`)
  * @property {string} [referrer] - `Referer` header value (default `https://app.tridot.com/`)
@@ -67,35 +93,8 @@ export class TridotHttpError extends Error {
  * @param {RequestOptions} [options]
  * @returns {Promise<any>} parsed JSON body, raw text if the body wasn't JSON, or `null` for an empty body
  */
-export async function request(path, {
-    method = 'GET',
-    token,
-    body,
-    headers,
-    baseUrl = DEFAULT_BASE_URL,
-    referrer = DEFAULT_REFERRER,
-    fetchImpl,
-} = {}) {
-    const fetchFn = fetchImpl || (typeof fetch === 'function' ? fetch : null);
-    if (!fetchFn) {
-        throw new Error(
-            'No fetch implementation available. Pass `fetchImpl` or run on a platform with global fetch (Node 18+).'
-        );
-    }
-
-    const init = {
-        method,
-        credentials: 'include',
-        mode: 'cors',
-        referrer,
-        headers: buildHeaders(token, headers),
-    };
-
-    if (body !== undefined && body !== null) {
-        init.body = typeof body === 'string' ? body : JSON.stringify(body);
-    }
-
-    const response = await fetchFn(`${baseUrl}${path}`, init);
+export async function request(path, options = {}) {
+    const response = await send(path, options);
     const text = await response.text();
     const parsed = text ? safeJsonParse(text) : null;
 
@@ -115,16 +114,38 @@ export async function request(path, {
  * @returns {Promise<{ arrayBuffer: ArrayBuffer, contentType: string, contentDisposition: string | null }>}
  */
 export async function requestBinary(path, options = {}) {
-    const {
-        method = 'GET',
-        token,
-        body,
-        headers,
-        baseUrl = DEFAULT_BASE_URL,
-        referrer = DEFAULT_REFERRER,
-        fetchImpl,
-    } = options;
+    const response = await send(path, options);
 
+    if (!response.ok) {
+        const text = await response.text();
+        const parsed = text ? safeJsonParse(text) : null;
+        throw new TridotHttpError(response, parsed ?? text);
+    }
+
+    const arrayBuffer = await response.arrayBuffer();
+    return {
+        arrayBuffer,
+        contentType: response.headers.get('content-type') ?? '',
+        contentDisposition: response.headers.get('content-disposition'),
+    };
+}
+
+/**
+ * Perform the `fetch` call shared by {@link request} and {@link requestBinary}.
+ *
+ * @param {string} path
+ * @param {RequestOptions} options
+ * @returns {Promise<Response>}
+ */
+async function send(path, {
+    method = 'GET',
+    token,
+    body,
+    headers,
+    baseUrl = DEFAULT_BASE_URL,
+    referrer = DEFAULT_REFERRER,
+    fetchImpl,
+}) {
     const fetchFn = fetchImpl || (typeof fetch === 'function' ? fetch : null);
     if (!fetchFn) {
         throw new Error(
@@ -141,23 +162,16 @@ export async function requestBinary(path, options = {}) {
     };
 
     if (body !== undefined && body !== null) {
-        init.body = typeof body === 'string' ? body : JSON.stringify(body);
+        if (typeof FormData === 'function' && body instanceof FormData) {
+            // `fetch` must set the multipart Content-Type itself, boundary included.
+            delete init.headers['Content-Type'];
+            init.body = body;
+        } else {
+            init.body = typeof body === 'string' ? body : JSON.stringify(body);
+        }
     }
 
-    const response = await fetchFn(`${baseUrl}${path}`, init);
-
-    if (!response.ok) {
-        const text = await response.text();
-        const parsed = text ? safeJsonParse(text) : null;
-        throw new TridotHttpError(response, parsed ?? text);
-    }
-
-    const arrayBuffer = await response.arrayBuffer();
-    return {
-        arrayBuffer,
-        contentType: response.headers.get('content-type') ?? '',
-        contentDisposition: response.headers.get('content-disposition'),
-    };
+    return fetchFn(`${baseUrl}${path}`, init);
 }
 
 function safeJsonParse(text) {

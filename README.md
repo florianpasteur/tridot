@@ -27,7 +27,7 @@ const profile = await login('me@example.com', 'my-password');
 
 const tridot = createClient({
   token: profile.authToken,
-  athleteId: profile.athleteId,
+  athleteId: profile.athleteProfile.athleteId,
 });
 
 const day = await tridot.dayDetails('2026-07-30');
@@ -44,7 +44,7 @@ Authenticates against Tridot and returns the response body, including
 ```js
 const profile = await login('me@example.com', 'pw');
 profile.authToken; // string
-profile.athleteId; // number
+profile.athleteProfile.athleteId; // number
 ```
 
 `options` is forwarded to the underlying request (e.g. `fetchImpl`, `baseUrl`).
@@ -64,10 +64,12 @@ The returned client exposes:
 
 #### `client.dayDetails(date)`
 
-Fetches the schedule for a single day. `date` is `YYYY-MM-DD`.
+Fetches the schedule for a single day. `date` is `YYYY-MM-DD` (`MM/DD/YYYY`
+also works).
 
 ```js
 const day = await tridot.dayDetails('2026-07-30');
+day.phaseId; // current training phase, needed by createSession
 ```
 
 #### `client.createSession(session)`
@@ -75,11 +77,13 @@ const day = await tridot.dayDetails('2026-07-30');
 Creates a strength/custom session on the athlete's calendar.
 
 ```js
+const day = await tridot.dayDetails('2026-07-30');
+
 const created = await tridot.createSession({
   name: 'Push day',
-  date: '04/28/2026',
+  date: '2026-07-30',
   time: '6:00 AM',
-  phaseId: 1234567,         // required
+  phaseId: day.phaseId,     // required
   durationSeconds: 3600,    // optional, default 3600
   sessionType: 'strength',  // optional, default 'strength'
   location: 'Home',         // optional
@@ -89,10 +93,20 @@ const created = await tridot.createSession({
     coolDown: 'Stretching',
   },
 });
+
+created.sessionId; // string, id of the new session
 ```
 
 Required fields: `name`, `date`, `time`, `phaseId`. All other fields fall
 back to sensible defaults (see [`src/payloads.js`](./src/payloads.js)).
+
+- `date` is `YYYY-MM-DD` or `MM/DD/YYYY`.
+- `time` is a 12-hour time such as `'6:00 AM'`; the library removes the space
+  the API rejects.
+- `phaseId` changes when Tridot rebuilds the training plan, so read it from
+  `dayDetails` rather than storing it.
+
+Resolves to `{ sessionId, newlyGeneratedId, confirmationMessage, requestType }`.
 
 #### `client.updateSessionTime(sessionId, time)`
 
@@ -105,6 +119,8 @@ await tridot.updateSessionTime(created.sessionId, '7:00 AM');
 #### `client.pushWorkout(sessionId, vendorName, location)`
 
 Pushes a session to a connected third-party vendor (e.g. Garmin Connect).
+The API answers with an empty success even when the vendor is not connected, so
+a resolved promise does not prove the workout arrived.
 
 ```js
 await tridot.pushWorkout(created.sessionId, 'GARMIN', {
@@ -136,12 +152,16 @@ await writeFile('workout.fit', Buffer.from(workout.arrayBuffer));
 | ------------------------- | -------- | ------------------------------------------------ |
 | `fileType`                | `'FIT'`  | One of `'FIT'`, `'MRC'`, `'ZWO'`, `'ERG'`        |
 | `metric`                  | `'PACE'` | Intensity metric: `'POWER'`, `'HR'`, `'PACE'`    |
-| `extraTimeBeforeWarmUp`   | `0`      | Seconds prepended to the warm-up                 |
-| `extraTimeBeforeMainSet`  | `0`      | Seconds inserted between warm-up and main set    |
-| `extraTimeAfterMainSet`   | `0`      | Seconds appended to the main set                 |
+| `extraTimeBeforeWarmUp`   | `0`      | Minutes added before the warm-up                 |
+| `extraTimeBeforeMainSet`  | `0`      | Minutes inserted between warm-up and main set    |
+| `extraTimeAfterMainSet`   | `0`      | Minutes appended after the main set              |
 | `exportHrForLowIntensity` | `true`   | Include HR targets for low-intensity intervals   |
 
-The returned object is `{ arrayBuffer, contentType, contentDisposition }`.
+The three extra times are whole minutes from 0 to 90.
+
+The returned object is `{ arrayBuffer, contentType, contentDisposition }`. The
+API may report `application/json` as the content type of a workout file; the
+file name in `contentDisposition` carries the real extension.
 
 ## Lower-level building blocks
 
@@ -153,11 +173,37 @@ import { request, TridotHttpError, buildSessionPayload } from '@flow-js/tridot';
 ```
 
 - `request(path, options)` — thin wrapper around `fetch` that handles the
-  Tridot-specific headers, base URL, and JSON parsing.
+  Tridot-specific headers, base URL, and JSON parsing. Sends `FormData`
+  bodies as multipart.
 - `TridotHttpError` — thrown for any non-2xx response. Has `status`,
-  `statusText`, `url`, and parsed `body`.
-- `buildSessionPayload(args)` — constructs the full session-creation
-  payload (with all six empty zones, etc.) without sending it.
+  `statusText`, `url`, parsed `body`, and, when Tridot sends them, `code` and
+  `serverMessage` (both also in `message`).
+- `buildSessionPayload(args)` — constructs the session (with all six empty
+  zones, etc.) without sending it. The endpoint expects it wrapped as
+  `{ header: { accessToken }, body }`.
+
+## Upgrading from 1.6
+
+- `createSession` now works: earlier versions sent a request the API always
+  rejected.
+- `createSession` and `updateSessionTime` accept `'6:00 AM'`, which the API
+  rejects as written. Both throw on a date or time they cannot read, including
+  24-hour times.
+- `createSession` returns `sessionId`. There was no such field before.
+- `exportWorkout`: `extraTimeBeforeMainSet` and `extraTimeAfterMainSet` were
+  sent in each other's place. If you swapped them to compensate, swap them back.
+- `exportWorkout`: the extra times were always minutes, not seconds. Values
+  outside 0-90 now throw.
+- `dayDetails` throws on a date that is neither `YYYY-MM-DD` nor `MM/DD/YYYY`.
+
+## Development
+
+```bash
+npm test
+```
+
+Tests use `node:test` and a fake `fetch`, so they need no account. Keep real
+tokens, names, ids and coordinates out of test data.
 
 ## License
 
