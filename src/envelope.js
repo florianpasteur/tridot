@@ -21,3 +21,28 @@ export function enveloped(config, path, body, { method = 'POST' } = {}) {
         body: { header: { accessToken: config.token }, body },
     });
 }
+
+/**
+ * Send an authenticated `GET` request.
+ *
+ * @param {ClientConfig} config
+ * @param {string} path - path relative to the base URL, query string included
+ * @returns {Promise<any>} parsed response body
+ */
+export function get(config, path) {
+    return request(path, {
+        token: config.token,
+        baseUrl: config.baseUrl,
+        fetchImpl: config.fetchImpl,
+    });
+}
+
+/**
+ * The payload of a `{ header, body: { response } }` answer.
+ *
+ * @param {any} result - parsed response body
+ * @returns {any} `body.response`, or `null` when there is none
+ */
+export function responseOf(result) {
+    return result?.body?.response ?? null;
+}

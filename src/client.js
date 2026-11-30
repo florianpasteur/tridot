@@ -1,5 +1,16 @@
-import { dayDetails, createSession, updateSessionTime } from './schedule.js';
-import { exportWorkout, pushWorkout } from './sessions.js';
+import { listDevices } from './devices.js';
+import { assessmentHistory, intensities } from './performance.js';
+import { getProfile } from './profile.js';
+import { createSession, dayDetails, scheduleRange, updateSessionTime, weekWorkload } from './schedule.js';
+import { seasonPhases } from './season.js';
+import {
+    experiencePoints,
+    exportPreferences,
+    exportWorkout,
+    pushWorkout,
+    workoutAvailability,
+    workoutProfile,
+} from './sessions.js';
 
 /**
  * Shared configuration passed to every endpoint helper.
@@ -31,6 +42,17 @@ import { exportWorkout, pushWorkout } from './sessions.js';
  * @property {(sessionId: string|number, time: string) => Promise<void>} updateSessionTime - update the start time of a session
  * @property {(sessionId: string|number, vendorName: string, location: import('./sessions.js').Location) => Promise<void>} pushWorkout - push a session to a connected vendor
  * @property {(sessionId: string|number, options?: import('./sessions.js').WorkoutExportOptions) => Promise<import('./sessions.js').BinaryResponse>} exportWorkout - download an exported workout file (e.g. FIT)
+ * @property {{ get: ReturnType<typeof getProfile> }} profile - the athlete's account
+ * @property {{ range: ReturnType<typeof scheduleRange>, weekWorkload: ReturnType<typeof weekWorkload> }} schedule - the calendar, by week
+ * @property {{ phases: ReturnType<typeof seasonPhases> }} season - training phases
+ * @property {{ intensities: ReturnType<typeof intensities>, history: ReturnType<typeof assessmentHistory> }} performance - zones and past assessments
+ * @property {{
+ *   exportPreferences: ReturnType<typeof exportPreferences>,
+ *   availability: ReturnType<typeof workoutAvailability>,
+ *   profile: ReturnType<typeof workoutProfile>,
+ *   xp: ReturnType<typeof experiencePoints>,
+ * }} sessions - details of planned workouts
+ * @property {{ list: ReturnType<typeof listDevices> }} devices - connected devices
  */
 
 /**
@@ -58,5 +80,28 @@ export function createClient({
         updateSessionTime: updateSessionTime(config),
         pushWorkout: pushWorkout(config),
         exportWorkout: exportWorkout(config),
+        profile: {
+            get: getProfile(config),
+        },
+        schedule: {
+            range: scheduleRange(config),
+            weekWorkload: weekWorkload(config),
+        },
+        season: {
+            phases: seasonPhases(config),
+        },
+        performance: {
+            intensities: intensities(config),
+            history: assessmentHistory(config),
+        },
+        sessions: {
+            exportPreferences: exportPreferences(config),
+            availability: workoutAvailability(config),
+            profile: workoutProfile(config),
+            xp: experiencePoints(config),
+        },
+        devices: {
+            list: listDevices(config),
+        },
     };
 }
