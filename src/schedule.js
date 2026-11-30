@@ -1,5 +1,5 @@
-import { enveloped } from './envelope.js';
-import { toApiTime, toIsoDate } from './format.js';
+import { enveloped, responseOf } from './envelope.js';
+import { addDays, startOfWeek, toApiTime, toIsoDate, toIsoRange, toUsDate } from './format.js';
 import { request } from './http.js';
 import { buildSessionPayload } from './payloads.js';
 
@@ -61,6 +61,99 @@ export function dayDetails(config) {
             fetchImpl: config.fetchImpl,
         });
         return result && result.body ? result.body.response : null;
+    };
+}
+
+/**
+ * One calendar week.
+ *
+ * @typedef {object} ScheduleWeek
+ * @property {string} weekStart - Monday, `MM/DD/YYYY`
+ * @property {string} weekEnd - Sunday, `MM/DD/YYYY`
+ * @property {string} weekNumber
+ * @property {number} phaseId
+ * @property {Array<{ date: string, dayName: string, sessions: Array<Record<string, any>>|null }>} days - seven days, dates as `MM/DD/YYYY`
+ * @property {string} plannedTotal
+ * @property {string} plannedTotalSwim
+ * @property {string} plannedTotalBike
+ * @property {string} plannedTotalRun
+ * @property {string} plannedTotalOther
+ */
+
+/**
+ * @typedef {Record<string, any> & { weeks: ScheduleWeek[] }} ScheduleRange
+ */
+
+/**
+ * Time in one training zone over a week, as `HH:MM` strings.
+ *
+ * @typedef {object} ZoneWorkload
+ * @property {string} zoneLevel - e.g. `"Z1"`
+ * @property {string} zoneName - e.g. `"EASY"`
+ * @property {string} prescribed
+ * @property {string} actual
+ * @property {number} prescribedPercent
+ * @property {number} actualPercent
+ */
+
+/**
+ * @typedef {object} SportWorkload
+ * @property {string} planned - `HH:MM`
+ * @property {string} actual - `HH:MM`
+ * @property {ZoneWorkload[]|null} zones - `null` for `other`
+ */
+
+/**
+ * Planned and completed training for one week.
+ *
+ * @typedef {object} WeekWorkload
+ * @property {string} weekStart - `YYYY-MM-DD 00:00:00.000`
+ * @property {string} weekEnd - same format
+ * @property {number} weekNumber
+ * @property {string} totalPlannedTime - `HH:MM`
+ * @property {string} totalActualTime - `HH:MM`
+ * @property {number} achievements
+ * @property {SportWorkload} swim
+ * @property {SportWorkload} bike
+ * @property {SportWorkload} run
+ * @property {SportWorkload} other
+ */
+
+/**
+ * Build a `schedule.range(from, to)` function bound to the given client config.
+ *
+ * @param {ClientConfig} config
+ * @returns {(from: string, to: string) => Promise<ScheduleRange|null>} fetches every Monday-to-Sunday week that overlaps the range
+ */
+export function scheduleRange(config) {
+    return async function scheduleRangeFn(from, to) {
+        const range = toIsoRange(from, to);
+
+        // The API returns the weeks that start on or after `fromDate` and
+        // before `toDate`, so widen both ends to keep partly covered weeks.
+        const result = await enveloped(config, '/athletesvcs/athlete/schedule/multiweek', {
+            athleteId: config.athleteId,
+            fromDate: toUsDate(startOfWeek(range.from)),
+            toDate: toUsDate(addDays(range.to, 1)),
+        });
+        return responseOf(result);
+    };
+}
+
+/**
+ * Build a `schedule.weekWorkload(date)` function bound to the given client config.
+ *
+ * @param {ClientConfig} config
+ * @returns {(date: string) => Promise<WeekWorkload|null>} fetches the workload of the Monday-to-Sunday week containing `date`
+ */
+export function weekWorkload(config) {
+    return async function weekWorkloadFn(date) {
+        // The API takes a Sunday to mean the following week, so send the Monday.
+        const result = await enveloped(config, '/athletesvcs/athlete/schedule/weekworkload', {
+            athleteId: config.athleteId,
+            weekStartDate: toUsDate(startOfWeek(date)),
+        });
+        return responseOf(result)?.weeks?.[0] ?? null;
     };
 }
 

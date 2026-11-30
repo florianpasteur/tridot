@@ -45,6 +45,49 @@ export function toApiTime(time) {
     return `${Number(hours)}:${minutes}${period.toUpperCase()}`;
 }
 
+/**
+ * Shift a date by a number of calendar days.
+ *
+ * @param {string} date - `YYYY-MM-DD` or `MM/DD/YYYY`
+ * @param {number} days - may be negative
+ * @returns {string} `YYYY-MM-DD`
+ */
+export function addDays(date, days) {
+    const shifted = toUtc(date);
+    shifted.setUTCDate(shifted.getUTCDate() + days);
+    return shifted.toISOString().slice(0, 10);
+}
+
+/**
+ * The Monday that starts the training week containing `date`.
+ *
+ * @param {string} date - `YYYY-MM-DD` or `MM/DD/YYYY`
+ * @returns {string} `YYYY-MM-DD`
+ */
+export function startOfWeek(date) {
+    // `getUTCDay` counts from Sunday, so shift to count from Monday.
+    return addDays(date, -((toUtc(date).getUTCDay() + 6) % 7));
+}
+
+/**
+ * Convert a date range to ISO dates, rejecting one that runs backwards.
+ *
+ * @param {string} from - first day, `YYYY-MM-DD` or `MM/DD/YYYY`
+ * @param {string} to - last day, same formats
+ * @returns {{ from: string, to: string }}
+ */
+export function toIsoRange(from, to) {
+    const range = { from: toIsoDate(from), to: toIsoDate(to) };
+    if (range.from > range.to) {
+        throw new Error(`Invalid date range: ${range.from} is after ${range.to}.`);
+    }
+    return range;
+}
+
+function toUtc(date) {
+    return new Date(`${toIsoDate(date)}T00:00:00Z`);
+}
+
 function parseDate(date) {
     const text = typeof date === 'string' ? date.trim() : '';
     const iso = ISO_DATE.exec(text);

@@ -163,13 +163,89 @@ The returned object is `{ arrayBuffer, contentType, contentDisposition }`. The
 API may report `application/json` as the content type of a workout file; the
 file name in `contentDisposition` carries the real extension.
 
+### Reading the training plan
+
+These methods only read. Dates are `YYYY-MM-DD` or `MM/DD/YYYY`, and weeks run
+Monday to Sunday. Results are mostly the API's own objects; the JSDoc types
+list their main fields.
+
+| Method                                       | Resolves to                                              |
+| -------------------------------------------- | -------------------------------------------------------- |
+| `profile.get()`                              | `{ athleteProfile, authToken, coachProfile, userType }`  |
+| `schedule.range(from, to)`                   | `{ weeks, ... }`: every week that overlaps the range     |
+| `schedule.weekWorkload(date)`                | Planned and completed time for the week of `date`        |
+| `season.phases(from, to)`                    | Training phases and gaps that overlap the range          |
+| `performance.intensities(conditions)`        | `{ swim, bike, run }` training zones                     |
+| `performance.history(sport)`                 | Past assessments for `'swim'`, `'bike'` or `'run'`       |
+| `sessions.profile(sessionId)`                | The steps of a swim, bike or run workout                 |
+| `sessions.exportPreferences(sessionId)`      | Saved export settings, plus `exportOptions`              |
+| `sessions.availability(sessionId)`           | Whether the workout can be downloaded or pushed          |
+| `sessions.xp(from, to?)`                     | Experience points; one day when `to` is left out         |
+| `devices.list()`                             | Connected devices                                        |
+
+#### Finding the phase for `createSession`
+
+Phase ids change whenever Tridot rebuilds the plan, so look them up when you
+need them. A gap between phases has `phaseId: null`.
+
+```js
+const [phase] = await tridot.season.phases('2026-07-30', '2026-07-30');
+
+await tridot.createSession({
+  name: 'Push day',
+  date: '2026-07-30',
+  time: '6:00 AM',
+  phaseId: phase.phaseId,
+});
+```
+
+#### Training intensities
+
+All five conditions are required. The API reads `temperature` in the unit of the
+athlete's measurement system (°C for metric), whatever `runUnits` says, and
+answers with nonsense, such as negative power, when it is wrong. The web app
+sends °F for athletes on the standard system.
+
+```js
+const zones = await tridot.performance.intensities({
+  swimUnits: 'meters',   // 'yards' | 'meters'
+  runUnits: 'kms',       // 'miles' | 'kms'
+  temperature: 16,
+  humidity: 60,          // 0-100
+  elevation: 0,
+});
+
+zones.bike[3].thenPower; // threshold power, adjusted for those conditions
+```
+
+#### Workout steps
+
+`sessions.profile` downloads the ZWO export and parses it. Other session types,
+such as strength, cannot be exported and throw.
+
+```js
+const { sport, ftp, segments } = await tridot.sessions.profile(sessionId);
+
+for (const { durationSeconds, distance, power, zone, messages } of segments) {
+  // bike and run: durationSeconds and power (a fraction of ftp)
+  // swim: distance and zone; durationSeconds is often null
+}
+```
+
+#### Export with the saved settings
+
+```js
+const { exportOptions } = await tridot.sessions.exportPreferences(sessionId);
+const workout = await tridot.exportWorkout(sessionId, exportOptions);
+```
+
 ## Lower-level building blocks
 
 The library also exports a handful of primitives in case you need to call
 endpoints directly:
 
 ```js
-import { request, TridotHttpError, buildSessionPayload } from '@flow-js/tridot';
+import { request, TridotHttpError, buildSessionPayload, parseZwo } from '@flow-js/tridot';
 ```
 
 - `request(path, options)` — thin wrapper around `fetch` that handles the
@@ -181,6 +257,8 @@ import { request, TridotHttpError, buildSessionPayload } from '@flow-js/tridot';
 - `buildSessionPayload(args)` — constructs the session (with all six empty
   zones, etc.) without sending it. The endpoint expects it wrapped as
   `{ header: { accessToken }, body }`.
+- `parseZwo(xml)` — reads a ZWO file you already have, as returned by
+  `exportWorkout` with `fileType: 'ZWO'`.
 
 ## Upgrading from 1.6
 
